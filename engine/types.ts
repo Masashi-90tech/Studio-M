@@ -23,6 +23,8 @@ export interface RunOptions {
 export interface AdapterContext {
   /** この計算専用の作業フォルダ（絶対パス）。ファイルはここにだけ書く */
   workDir: string;
+  /** 実行方式（省略時は native とみなす）。Docker では並列実行（mpirun）を使わない、などの判断に使う */
+  via?: 'native' | 'docker';
   signal: AbortSignal;
   log(line: string): void;
   /** 0〜1 と、今していること（日本語） */

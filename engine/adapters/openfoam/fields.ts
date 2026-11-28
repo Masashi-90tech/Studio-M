@@ -24,8 +24,23 @@ function patchList(entries: Record<string, string>): string {
 const SYMMETRY = 'type            symmetryPlane;';
 const EMPTY = 'type            empty;';
 
+/**
+ * U の出口に使う advective（渦を波として流し出す条件。ESI 版 OpenFOAM の標準の境界条件）。
+ * phi は流量の場の名前、fieldInf は遠方の値、lInf は遠方の値へ戻す緩和の長さ。
+ * 注意（Mac の実機で未確認）: lInf の値の目安（ここでは領域の幅の 1/2）、v1912 と v2606 での必須項目の違い、
+ * rho を書く必要の有無は確かめていない。起動に失敗したときは run.ts が inletOutlet に戻してやり直す。
+ */
+function advectiveOutlet(spec: CaseSpec): string {
+  const lInf = spec.domainWidth !== undefined ? spec.domainWidth / 2 : 5 * spec.length;
+  return `type            advective;\nphi             phi;\nfieldInf        (${num(spec.uInf)} 0 0);\nlInf            ${num(lInf)};\nvalue           uniform (${num(spec.uInf)} 0 0);`;
+}
+
 /** U の境界。internal は `uniform (…)` か `nonuniform List<vector> N (…)` の文字列 */
 export function fieldU(spec: CaseSpec, internal: string): string {
+  const outlet =
+    spec.outlet === 'advective'
+      ? advectiveOutlet(spec)
+      : `type            inletOutlet;\ninletValue      uniform (0 0 0);\nvalue           uniform (${num(spec.uInf)} 0 0);`;
   const side = spec.walls === 'slip' ? SYMMETRY : 'type            fixedValue;\nvalue           uniform (0 0 0);';
   return foamFile(
     'volVectorField',
@@ -39,7 +54,7 @@ boundaryField
 {
 ${patchList({
   inlet: `type            fixedValue;\nvalue           uniform (${num(spec.uInf)} 0 0);`,
-  outlet: `type            inletOutlet;\ninletValue      uniform (0 0 0);\nvalue           uniform (${num(spec.uInf)} 0 0);`,
+  outlet,
   top: side,
   bottom: side,
   obstacle: 'type            fixedValue;\nvalue           uniform (0 0 0);',

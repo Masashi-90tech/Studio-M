@@ -18,7 +18,7 @@ const WRAPPER_REL = join('Contents', 'Resources', 'etc', 'openfoam');
 const APP_RE = /^OpenFOAM-(v\d{4})\.app$/;
 
 /** OpenFOAM.app 経由で起動するコマンド（アダプターが実際に呼ぶもの。engine/adapters/openfoam を参照） */
-export const OPENFOAM_APP_COMMANDS = ['blockMesh', 'topoSet', 'subsetMesh', 'simpleFoam', 'pimpleFoam', 'foamToVTK'];
+export const OPENFOAM_APP_COMMANDS = ['blockMesh', 'topoSet', 'subsetMesh', 'simpleFoam', 'pimpleFoam', 'foamToVTK', 'decomposePar', 'reconstructPar', 'mpirun'];
 
 export interface FindOpenFoamAppOptions {
   /** 探すフォルダ。既定は /Applications と ~/Applications */

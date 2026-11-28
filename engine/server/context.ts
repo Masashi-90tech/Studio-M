@@ -64,5 +64,5 @@ export function createAdapterContext(o: ContextOptions): AdapterContext {
     }
   };
 
-  return { workDir: o.workDir, signal: o.signal, log: o.log, progress: o.progress, run };
+  return { workDir: o.workDir, via: primary.kind, signal: o.signal, log: o.log, progress: o.progress, run };
 }

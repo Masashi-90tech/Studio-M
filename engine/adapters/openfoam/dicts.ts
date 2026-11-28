@@ -36,7 +36,21 @@ export interface CaseSpec {
   snapshots: number;
   /** RANS の収束判定を使うか */
   residualControl: boolean;
+  /** PIMPLE の外側の反復回数（層流・LES）。省略時は 1（従来どおり）。クーラン数を 1 より大きくするときに増やす */
+  nOuterCorrectors?: number;
+  /** 圧力の絶対許容誤差（層流・LES の p / pFinal）。省略時は 1e-7（従来どおり） */
+  pTolerance?: number;
+  /** U の出口の条件。省略時は inletOutlet（従来どおり） */
+  outlet?: OutletKind;
+  /** 領域の幅 [m]（advective の lInf を決めるのに使う）。省略時は代表長さの 10 倍 */
+  domainWidth?: number;
 }
+
+/** U の出口の条件の種類 */
+export type OutletKind = 'inletOutlet' | 'advective';
+
+/** 圧力の絶対許容誤差の旧設定（精度を優先するとき）。新しい既定は plan.ts の P_TOLERANCE_DEFAULT */
+export const P_TOLERANCE_LEGACY = 1e-7;
 
 /** 数値を OpenFOAM に渡す文字列にする（指数表記も可） */
 export function num(v: number): string {
@@ -281,7 +295,7 @@ solvers
     {
         solver          GAMG;
         smoother        GaussSeidel;
-        tolerance       1e-7;
+        tolerance       ${num(spec.pTolerance ?? P_TOLERANCE_LEGACY)};
         relTol          0.02;
     }
     pFinal
@@ -305,11 +319,17 @@ solvers
 
 PIMPLE
 {
-    nOuterCorrectors 1;
+    nOuterCorrectors ${Math.max(1, Math.round(spec.nOuterCorrectors ?? 1))};
     nCorrectors     2;
     nNonOrthogonalCorrectors 0;
 }`,
   );
+}
+
+/** 並列計算の領域分割（decomposePar が読む）。scotch は分割の重みの指定が要らず、2D の薄い格子でも使える */
+export function decomposeParDict(procs: number): string {
+  const n = Math.max(2, Math.round(procs));
+  return foamFile('dictionary', 'decomposeParDict', `numberOfSubdomains ${n};\nmethod          scotch;`);
 }
 
 export function transportProperties(spec: CaseSpec): string {

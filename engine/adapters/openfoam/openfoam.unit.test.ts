@@ -420,8 +420,7 @@ describe('計画（plan）', () => {
     const U = plan.spec.uInf;
     expect(plan.spec.endTime).toBeCloseTo((2 * 1) / U, 6); // 既定 2 回 × 幅 / U
     expect(plan.spec.deltaT).toBeCloseTo((0.2 * 0.01) / U, 9);
-    expect(plan.spec.maxCo).toBeGreaterThanOrEqual(0.5);
-    expect(plan.spec.maxCo).toBeLessThanOrEqual(0.8);
+    expect(plan.spec.maxCo).toBe(2); // 層流の新しい既定（旧設定は 0.7）
     expect(plan.rho).toBeCloseTo(1.204);
   });
 
@@ -464,7 +463,7 @@ describe('アダプターの宣言と detect', () => {
     expect(openfoamAdapter.capabilities).toHaveLength(1);
     const cap = openfoamAdapter.capabilities[0];
     expect(cap).toMatchObject({ analysis: 'flow', engine: 'openfoam', label: 'OpenFOAM で本計算' });
-    expect(cap.options!.map((o) => o.key)).toEqual(['model', 'flowThroughs', 'turbulenceIntensity']);
+    expect(cap.options!.map((o) => o.key)).toEqual(['model', 'flowThroughs', 'turbulenceIntensity', 'procs', 'pTolerance', 'maxCo', 'nOuterCorrectors', 'outlet']);
     const model = cap.options![0];
     expect(model.choices!.map((c) => c.value)).toEqual(['auto', 'laminar', 'les', 'rans']);
     expect(model.default).toBe('auto');

@@ -5,7 +5,8 @@ import { getMaterial } from '../../../src/core/materials';
 import { rasterize } from '../../../src/core/raster';
 import type { JobQuality, JobRequest } from '../../../src/core/engine-protocol';
 import type { Project, Raster } from '../../../src/core/types';
-import type { CaseSpec, FlowModel } from './dicts';
+import { availableParallelism, cpus } from 'node:os';
+import type { CaseSpec, FlowModel, OutletKind } from './dicts';
 import { prepareDomain, type FluidDomain } from './mesh';
 
 /** 全セル数の上限（1 コアの OpenFOAM で現実的な時間に収める） */
@@ -28,11 +29,36 @@ const QUALITY_SCALE: Record<JobQuality, number> = { draft: 1, standard: 1.5, fin
 export const RE_LAMINAR_MAX = 1000;
 export const RE_LES_MAX = 20_000;
 
+/** 圧力の絶対許容誤差の新しい既定。旧設定は 1e-7（dicts.ts の P_TOLERANCE_LEGACY）。1 ステップあたりの p の反復が 2〜3 割減る */
+export const P_TOLERANCE_DEFAULT = 1e-6;
+/** 層流の目標クーラン数の新しい既定。PIMPLE は外側の反復を増やせば 1 を超えても安定に解ける（旧設定は 0.7） */
+export const MAXCO_LAMINAR_DEFAULT = 2;
+/** LES・RANS（pimpleFoam の LES）の目標クーラン数。LES は上げると精度が落ちやすいので据え置く */
+export const MAXCO_DEFAULT = 0.7;
+export const MAXCO_MAX = 10;
+export const P_TOLERANCE_MIN = 1e-12;
+export const P_TOLERANCE_MAX = 1e-3;
+export const OUTER_CORRECTORS_MAX = 10;
+export const PROCS_MAX = 16;
+/** 並列にしても速くならない小さい格子のしきい値（流体セル数）。
+ *  1 プロセスあたり 1,000 セルを切ると、通信と分割のコストが計算より大きくなるため、4 プロセスで 5,000 セルを目安にした */
+export const PARALLEL_MIN_CELLS = 5000;
+
 export interface FoamOptions {
   model: 'auto' | FlowModel;
   flowThroughs: number;
   /** 流入の乱流強度 [%] */
   turbulenceIntensity: number;
+  /** 並列プロセス数（0 = 自動、1 = 並列なし）。省略は 0 */
+  procs?: number;
+  /** 圧力の絶対許容誤差。省略は P_TOLERANCE_DEFAULT */
+  pTolerance?: number;
+  /** 目標クーラン数。省略はモデルごとの既定 */
+  maxCo?: number;
+  /** PIMPLE の外側の反復回数。省略は maxCo > 1 なら 3、そうでなければ 1 */
+  nOuterCorrectors?: number;
+  /** U の出口の条件。省略は inletOutlet */
+  outlet?: OutletKind;
 }
 
 export interface Plan {
@@ -51,13 +77,80 @@ export interface Plan {
 
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
-export function readOptions(raw: JobRequest['options']): FoamOptions {
+/**
+ * ジョブのオプションを読む。範囲外の値は丸め、丸めたときは notes に利用者向けの説明を足す。
+ * procs・maxCo・nOuterCorrectors は 0 = 自動（省略と同じ）。pTolerance は 0 以下なら既定に戻す。
+ */
+export function readOptions(raw: JobRequest['options'], notes: string[] = []): FoamOptions {
   const model = raw?.model;
-  return {
+  const o: FoamOptions = {
     model: model === 'laminar' || model === 'les' || model === 'rans' ? model : 'auto',
     flowThroughs: Math.min(100, Math.max(0.5, num(raw?.flowThroughs, 2))),
     turbulenceIntensity: Math.min(20, Math.max(0.05, num(raw?.turbulenceIntensity, 1))),
   };
+
+  const procs = raw?.procs;
+  if (typeof procs === 'number' && Number.isFinite(procs) && procs !== 0) {
+    if (procs < 0) notes.push(`procs が負（${procs}）なので、自動で決めました。`);
+    else {
+      const v = Math.round(procs);
+      if (v > PROCS_MAX) notes.push(`procs（${procs}）が多すぎるため ${PROCS_MAX} にしました。`);
+      o.procs = Math.min(PROCS_MAX, Math.max(1, v));
+    }
+  }
+
+  const pTol = raw?.pTolerance;
+  if (typeof pTol === 'number' && Number.isFinite(pTol)) {
+    if (pTol <= 0) notes.push(`pTolerance が 0 以下（${pTol}）なので、既定の ${P_TOLERANCE_DEFAULT} にしました。`);
+    else {
+      o.pTolerance = Math.min(P_TOLERANCE_MAX, Math.max(P_TOLERANCE_MIN, pTol));
+      if (o.pTolerance !== pTol) notes.push(`pTolerance（${pTol}）は範囲（${P_TOLERANCE_MIN}〜${P_TOLERANCE_MAX}）の外なので ${o.pTolerance} にしました。`);
+    }
+  }
+
+  const maxCo = raw?.maxCo;
+  if (typeof maxCo === 'number' && Number.isFinite(maxCo) && maxCo !== 0) {
+    if (maxCo < 0) notes.push(`maxCo が負（${maxCo}）なので、モデルごとの既定を使います。`);
+    else {
+      o.maxCo = Math.min(MAXCO_MAX, maxCo);
+      if (o.maxCo !== maxCo) notes.push(`maxCo（${maxCo}）が大きすぎるため ${MAXCO_MAX} にしました。発散するときは maxCo を下げてください。`);
+    }
+  }
+
+  const outer = raw?.nOuterCorrectors;
+  if (typeof outer === 'number' && Number.isFinite(outer) && outer !== 0) {
+    if (outer < 0) notes.push(`nOuterCorrectors が負（${outer}）なので、自動で決めました。`);
+    else {
+      o.nOuterCorrectors = Math.min(OUTER_CORRECTORS_MAX, Math.max(1, Math.round(outer)));
+      if (o.nOuterCorrectors !== outer) notes.push(`nOuterCorrectors（${outer}）は 1〜${OUTER_CORRECTORS_MAX} の整数に丸めて ${o.nOuterCorrectors} にしました。`);
+    }
+  }
+
+  if (raw?.outlet === 'advective' || raw?.outlet === 'inletOutlet') o.outlet = raw.outlet;
+  return o;
+}
+
+/**
+ * 並列プロセス数を決める。via は実行方式（省略は native）、cpuCount は CPU の論理コア数。
+ *  - Docker は 1（コンテナでの mpirun は共有メモリなどの設定が要るので、今回は対象外）
+ *  - 明示（2 以上）はそのまま、1 は並列なし
+ *  - 自動（0）: 小さい格子は 1、そうでなければ min(4, max(1, floor(コア数 / 2)))。
+ *    Apple Silicon は速いコアと省電力コアが混在し、全コアを使うと遅いコアに引きずられるので半分までにする
+ */
+export function pickProcs(opts: {
+  requested: number;
+  via?: 'native' | 'docker';
+  cpuCount?: number;
+  fluidCells: number;
+}): { procs: number; note?: string } {
+  const via = opts.via ?? 'native';
+  if (via === 'docker') {
+    return opts.requested > 1 ? { procs: 1, note: 'Docker では並列実行に対応していないため、1 プロセスで計算します。' } : { procs: 1 };
+  }
+  if (opts.requested >= 1) return { procs: opts.requested };
+  if (opts.fluidCells < PARALLEL_MIN_CELLS) return { procs: 1 };
+  const cpuCount = opts.cpuCount ?? (typeof availableParallelism === 'function' ? availableParallelism() : cpus().length);
+  return { procs: Math.min(4, Math.max(1, Math.floor(cpuCount / 2))) };
 }
 
 /** Re からモデルを選ぶ（自動のとき） */
@@ -80,7 +173,8 @@ export function scaleNx(project: Project, nx: number, quality: JobQuality): { nx
 }
 
 export function planJob(req: JobRequest): Plan {
-  const options = readOptions(req.options);
+  const notes: string[] = [];
+  const options = readOptions(req.options, notes);
   const quality = req.quality ?? 'draft';
   const resolved = resolveProject(req.project, 'flow');
   const { nx, capped } = scaleNx(resolved.project, resolved.project.domain.nx, quality);
@@ -88,7 +182,6 @@ export function planJob(req: JobRequest): Plan {
   const raster = rasterize(project);
   const domain = prepareDomain(raster);
 
-  const notes: string[] = [];
   if (capped) notes.push(`格子が多すぎるため、全セル数の上限（${CELLS_MAX.toLocaleString('ja-JP')}）に収まるよう粗くしました。`);
   if (quality !== 'draft' || raster.nx !== resolved.grid.nx) {
     notes.push(`格子は Lite（${resolved.grid.nx} × ${resolved.grid.ny}）から変えて ${raster.nx} × ${raster.ny} にしています。結果の格子もこの大きさです。`);
@@ -122,6 +215,15 @@ export function planJob(req: JobRequest): Plan {
     ? Math.min(5000, Math.max(300, Math.round(options.flowThroughs * raster.nx)))
     : options.flowThroughs * flowThrough;
 
+  // 層流は目標クーラン数を大きくして時間刻みを広げる（LES・RANS は据え置き）。
+  // 外側の反復（nOuterCorrectors）を増やすのは、クーラン数が 1 を超えると PISO の 2 回の圧力補正だけでは
+  // 速度と圧力の連成が収まりきらないため
+  const maxCo = options.maxCo ?? (model === 'laminar' ? MAXCO_LAMINAR_DEFAULT : MAXCO_DEFAULT);
+  const nOuterCorrectors = options.nOuterCorrectors ?? (maxCo > 1 ? 3 : 1);
+  if (!steady && maxCo > 1 && options.nOuterCorrectors === 1) {
+    notes.push(`maxCo が 1 を超えているのに nOuterCorrectors が 1 です。発散するときは nOuterCorrectors を 3 にするか、maxCo を下げてください。`);
+  }
+
   const spec: CaseSpec = {
     model,
     uInf,
@@ -131,8 +233,14 @@ export function planJob(req: JobRequest): Plan {
     length: domain.length,
     endTime,
     deltaT: steady ? 1 : (0.2 * raster.h) / uInf,
-    maxDeltaT: (1.0 * raster.h) / uInf, // 自由流でクーラン数 1 を超えない
-    maxCo: 0.7,
+    // 自由流のクーラン数が maxCo を超えない刻みを上限にする。maxCo ≤ 1 なら従来どおりクーラン数 1 の刻み。
+    // maxCo > 1 のときに刻みの上限が 1 のままだと、目標のクーラン数まで時間刻みを広げられないので maxCo に合わせて上げる
+    maxDeltaT: (Math.max(1, maxCo) * raster.h) / uInf,
+    maxCo,
+    nOuterCorrectors,
+    pTolerance: options.pTolerance ?? P_TOLERANCE_DEFAULT,
+    outlet: options.outlet ?? 'inletOutlet',
+    domainWidth: width,
     intensity: options.turbulenceIntensity / 100,
     snapshots: snapshotCount(options.flowThroughs, domain.fluidCells),
     residualControl: true,

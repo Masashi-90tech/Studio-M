@@ -127,3 +127,21 @@ CalculiX の Docker イメージは今のところ使っていません（Linux 
 Mac に OpenFOAM.app（`brew install gerlero/openfoam/openfoam@2606`）が入っていると、Engine は `/Applications`・`~/Applications` から見つけ、blockMesh・simpleFoam などを、そのラッパー（`Contents/Resources/etc/openfoam`）に `-c "コマンド"` を渡す形で起動します（`createEngineService` の `commandLaunchers`。native のときだけ有効）。別の場所に入れたときは `STUDIO_M_OPENFOAM_APP`（`.app` かラッパーのパス）で指定します。シェルを通る起動なので、引数は英数字と `. _ / : = , + @ % -` だけを許し、それ以外は断ります。
 
 ccx のスレッド数は、既定では CPU の数（最大 8）です。環境変数 `STUDIO_M_CCX_THREADS`（1〜64 の整数）で指定できます。計算時間を測る道具は `npx vite-node engine/tools/bench-beam.ts` です（`STUDIO_M_CCX` と組み合わせて、同梱の ccx と PATH の ccx を比べられます）。
+
+### OpenFOAM のオプション（速さと精度）
+
+流れ解析（層流・LES は pimpleFoam、RANS は simpleFoam）で、プロモードから次のオプションを選べます。「速さ優先」（draft）の既定は、旧設定より約 10 倍速くなる見込みで作ってあります（実測は下の `bench-flow` で確かめます）。
+
+| オプション | 既定（新） | 旧設定 | 意味 |
+|---|---|---|---|
+| `procs` | 0（自動） | 1 | 並列プロセス数。0 = 自動（直接起動のときだけ `min(4, floor(CPU 数 / 2))`。流体セルが 5,000 未満と Docker は 1）、1 = 並列なし、2〜16。`decomposePar` → `mpirun -np N <solver> -parallel` → `reconstructPar` の順に動く。`mpirun` が使えない・領域分割に失敗したときは、自動で 1 プロセスにやり直して計算を終わらせ、画面の注意に「並列にできなかったため、時間がかかります」を出す。Mac の OpenFOAM.app 経由では `decomposePar`・`reconstructPar`・`mpirun` もラッパーで起動する |
+| `pTolerance` | 1e-6 | 1e-7 | 圧力（p・pFinal）の絶対許容誤差。大きいほど反復が減る（層流・LES のみ。RANS は変えない） |
+| `maxCo` | 層流 2、LES・RANS 0.7（0 = この既定） | 0.7 | 目標クーラン数。時間刻みの上限（`maxDeltaT`）も `max(1, maxCo) × h / U` に合わせる。LES は上げると精度が落ちやすいので既定は据え置き |
+| `nOuterCorrectors` | `maxCo > 1` なら 3、そうでなければ 1（0 = この既定） | 1 | PIMPLE の外側の反復。クーラン数を 1 より大きくして安定に解くために増やす |
+| `outlet` | `inletOutlet` | `inletOutlet` | 速度の出口の条件。`advective` は渦を流し出す条件（実験的）。Mac の実機で未確認の書き方があるため、起動に失敗したら自動で `inletOutlet` に戻してやり直し、注意に理由を出す |
+
+範囲外の値は丸めて、注意（`warnings`）に理由を出します（`procs` 16 まで、`maxCo` 10 まで、`nOuterCorrectors` 10 まで、`pTolerance` は 1e-12〜1e-3）。
+
+**精度を優先する設定（旧設定）に戻すには**、`procs: 1, pTolerance: 1e-7, maxCo: 0.7, nOuterCorrectors: 1, outlet: inletOutlet` を指定します（画面では、速さ優先ではなく、プロモードでこの 5 項目を入れる）。
+
+**A/B の測り方**: `npx vite-node engine/tools/bench-flow.ts` は、本物の Engine を立てて「翼型（NACA 0012, 迎角 8°）」と同じプロジェクトを、`baseline`（旧設定）・`fast`（新しい既定）・`fast+advective`・`parallel only`（並列だけ新しく、他は旧設定）の順に層流で解き、経過時間・ステップ数・抗力と揚力の後半平均（と振幅）・実際の `procs`・注意・baseline との差を表で出します。`STUDIO_M_BENCH_FLOWTHROUGHS`（通り抜けの回数。既定 2）と `STUDIO_M_BENCH_ONLY`（`baseline,fast` のように設定を絞る）で調整できます。合格の目安は、`fast` の抗力の後半平均が `baseline` と 2% 以内、揚力の後半平均が 5% 以内（揺れる量なので）、時間が `baseline` の 1/5 以下です。
