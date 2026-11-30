@@ -420,7 +420,7 @@ describe('計画（plan）', () => {
     const U = plan.spec.uInf;
     expect(plan.spec.endTime).toBeCloseTo((2 * 1) / U, 6); // 既定 2 回 × 幅 / U
     expect(plan.spec.deltaT).toBeCloseTo((0.2 * 0.01) / U, 9);
-    expect(plan.spec.maxCo).toBe(2); // 層流の新しい既定（旧設定は 0.7）
+    expect(plan.spec.maxCo).toBe(1); // 層流の既定（旧設定は 0.7）
     expect(plan.rho).toBeCloseTo(1.204);
   });
 

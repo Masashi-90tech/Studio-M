@@ -97,14 +97,16 @@ describe('readOptions: 新しいオプション', () => {
 });
 
 describe('planJob: 既定の maxCo・外側の反復・圧力の条件', () => {
-  it('層流の既定: maxCo 2、外側 3 回、1e-6、刻みの上限は maxCo に合わせる', () => {
+  it('層流の既定: maxCo 1、外側 1 回（PISO）、1e-6、刻みの上限は maxCo に合わせる', () => {
     const plan = planJob(req());
     expect(plan.spec.model).toBe('laminar');
-    expect(plan.spec.maxCo).toBe(2);
-    expect(plan.spec.nOuterCorrectors).toBe(3);
+    expect(plan.spec.maxCo).toBe(1);
+    expect(plan.spec.nOuterCorrectors).toBe(1);
     expect(plan.spec.pTolerance).toBe(P_TOLERANCE_DEFAULT);
     expect(plan.spec.outlet).toBe('inletOutlet');
-    expect(plan.spec.maxDeltaT).toBeCloseTo((2 * plan.raster.h) / plan.spec.uInf, 9);
+    expect(plan.spec.maxDeltaT).toBeCloseTo(plan.raster.h / plan.spec.uInf, 9);
+    // maxCo を 1 より大きくしたときだけ、刻みの上限も広がる
+    expect(planJob(req({ maxCo: 2 })).spec.maxDeltaT).toBeCloseTo((2 * plan.raster.h) / plan.spec.uInf, 9);
     expect(plan.spec.domainWidth).toBeCloseTo(1, 9);
   });
 
@@ -138,7 +140,7 @@ describe('planJob: 既定の maxCo・外側の反復・圧力の条件', () => {
   });
 
   it('maxCo > 1 で外側の反復を 1 にしたときは、不安定なら直すよう案内する', () => {
-    expect(planJob(req({ nOuterCorrectors: 1 })).notes.join()).toContain('nOuterCorrectors を 3');
+    expect(planJob(req({ maxCo: 2, nOuterCorrectors: 1 })).notes.join()).toContain('nOuterCorrectors を 3');
   });
 });
 

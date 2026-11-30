@@ -145,3 +145,5 @@ ccx のスレッド数は、既定では CPU の数（最大 8）です。環境
 **精度を優先する設定（旧設定）に戻すには**、`procs: 1, pTolerance: 1e-7, maxCo: 0.7, nOuterCorrectors: 1, outlet: inletOutlet` を指定します（画面では、速さ優先ではなく、プロモードでこの 5 項目を入れる）。
 
 **A/B の測り方**: `npx vite-node engine/tools/bench-flow.ts` は、本物の Engine を立てて「翼型（NACA 0012, 迎角 8°）」と同じプロジェクトを、`baseline`（旧設定）・`fast`（新しい既定）・`fast+advective`・`parallel only`（並列だけ新しく、他は旧設定）の順に層流で解き、経過時間・ステップ数・抗力と揚力の後半平均（と振幅）・実際の `procs`・注意・baseline との差を表で出します。`STUDIO_M_BENCH_FLOWTHROUGHS`（通り抜けの回数。既定 2）と `STUDIO_M_BENCH_ONLY`（`baseline,fast` のように設定を絞る）で調整できます。合格の目安は、`fast` の抗力の後半平均が `baseline` と 2% 以内、揚力の後半平均が 5% 以内（揺れる量なので）、時間が `baseline` の 1/5 以下です。
+
+2026-11-30 の Mac（M1）の実測（翼型・通り抜け 2 回・層流）: 旧設定は約 900 秒。並列 4 プロセス + クーラン数 2 + 外側の反復 3 回は約 300 秒（約 3 倍）。並列だけで約 3 倍速くなり、クーラン数 2 の効果は、外側の反復 3 回で 1 ステップが 3 倍重くなって相殺された。そのため層流の既定は、クーラン数 1・外側の反復 1 回（PISO）にした。`bench-flow` は、スリープすると途中で止まるので、`caffeinate -i` を付けて動かす。

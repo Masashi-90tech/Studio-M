@@ -1,6 +1,6 @@
 // OpenFOAM（流れ解析）の設定を A/B で比べる道具。本物の Studio M Engine を立て、HTTP でジョブを投げ、
 // 「翼型（NACA 0012, 迎角 8°）」プリセットと同じプロジェクトを設定ごとに順に解いて、表で出す。
-//   npx vite-node engine/tools/bench-flow.ts
+//   npx vite-node engine/tools/bench-flow.ts（スリープすると途中で止まるので、`caffeinate -i npx vite-node engine/tools/bench-flow.ts` で動かす）
 // 環境変数:
 //   STUDIO_M_BENCH_FLOWTHROUGHS  流れが領域を通り抜ける回数（既定 2）
 //   STUDIO_M_BENCH_ONLY          カンマ区切りで設定を絞る（例: baseline,fast）。名前は baseline / fast / fast+advective / parallel only
@@ -21,6 +21,20 @@ import type { Project, ResultSet } from '../../src/core/types';
 import { loadAdapters } from '../server/adapters';
 import { findOpenFoamLauncher } from '../server/openfoam-app';
 import { createEngineService } from '../server/service';
+
+/** 通信の一時的な失敗（スリープ復帰後の接続切れなど）で道具が落ちないよう、数回やり直す */
+async function fetchRetry(url: string, init?: RequestInit): Promise<Response> {
+  let last: unknown;
+  for (let i = 0; i < 6; i++) {
+    try {
+      return await fetch(url, { ...init, keepalive: false });
+    } catch (e) {
+      last = e;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  throw last;
+}
 
 /** NACA 4 桁翼型の多角形（src/ui/airfoil.ts の nacaAirfoil と同じ式）。迎角は前縁まわりに時計回り */
 function nacaAirfoil(code: string, chord: number, aoaDeg: number, x: number, y: number, n = 40): [number, number][] {
@@ -126,11 +140,11 @@ try {
     };
     console.log(`\n--- ${cfg.name}: ${JSON.stringify(cfg.options)}`);
     const t0 = performance.now();
-    const posted = (await (await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify(body) })).json()) as { id: string };
+    const posted = (await (await fetchRetry(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify(body) })).json()) as { id: string };
     let job;
     let lastPrint = t0;
     for (;;) {
-      job = decodeJobState(JSON.parse(await (await fetch(`${base}/jobs/${posted.id}`, { headers })).text()));
+      job = decodeJobState(JSON.parse(await (await fetchRetry(`${base}/jobs/${posted.id}`, { headers })).text()));
       if (performance.now() - lastPrint >= 30_000) {
         lastPrint = performance.now();
         console.log(`  ${((performance.now() - t0) / 1000).toFixed(0)} 秒: ${job.message}`);
@@ -141,7 +155,7 @@ try {
     const seconds = (performance.now() - t0) / 1000;
     let steps: number | undefined;
     if (job.files?.some((f) => f.name === 'log.pimpleFoam')) {
-      const log = await (await fetch(`${base}/jobs/${posted.id}/files/${encodeURIComponent('log.pimpleFoam')}`, { headers })).text();
+      const log = await (await fetchRetry(`${base}/jobs/${posted.id}/files/${encodeURIComponent('log.pimpleFoam')}`, { headers })).text();
       steps = (log.match(/^Time = /gm) ?? []).length;
     }
     const r = job.result;

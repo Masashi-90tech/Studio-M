@@ -31,8 +31,13 @@ export const RE_LES_MAX = 20_000;
 
 /** 圧力の絶対許容誤差の新しい既定。旧設定は 1e-7（dicts.ts の P_TOLERANCE_LEGACY）。1 ステップあたりの p の反復が 2〜3 割減る */
 export const P_TOLERANCE_DEFAULT = 1e-6;
-/** 層流の目標クーラン数の新しい既定。PIMPLE は外側の反復を増やせば 1 を超えても安定に解ける（旧設定は 0.7） */
-export const MAXCO_LAMINAR_DEFAULT = 2;
+/**
+ * 層流の目標クーラン数の既定（旧設定は 0.7）。1.0 と外側の反復 1 回（PISO）の組み合わせ。
+ * 2026-11-30 の Mac の実測で、クーラン数 2 + 外側の反復 3 回は、時間刻みが 2.8 倍大きくなる一方で
+ * 1 ステップが 3 倍重くなり、差し引きでほぼ得にならなかった（並列の約 3 倍だけが効いた）。
+ * 1 ステップの重さを増やさずに刻みだけを広げられる、1.0 程度までにする。もっと大きくしたいときは maxCo と nOuterCorrectors を指定する。
+ */
+export const MAXCO_LAMINAR_DEFAULT = 1;
 /** LES・RANS（pimpleFoam の LES）の目標クーラン数。LES は上げると精度が落ちやすいので据え置く */
 export const MAXCO_DEFAULT = 0.7;
 export const MAXCO_MAX = 10;
