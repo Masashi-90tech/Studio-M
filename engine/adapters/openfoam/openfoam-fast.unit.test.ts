@@ -144,6 +144,23 @@ describe('planJob: 既定の maxCo・外側の反復・圧力の条件', () => {
   });
 });
 
+describe('pFinalRelTol: 最後の圧力の補正の相対許容', () => {
+  it('既定は 0（今までと同じ）。指定すると pFinal の relTol に入る', () => {
+    const pFinal = (text: string): string => /pFinal\s*\{[^}]*\}/.exec(text)?.[0] ?? '';
+    expect(pFinal(fvSolution(spec()))).toMatch(/relTol\s+0;/);
+    expect(pFinal(fvSolution(spec({ pFinalRelTol: 0.01 })))).toMatch(/relTol\s+0\.01;/);
+    expect(planJob(req({})).spec.pFinalRelTol).toBeUndefined();
+    expect(planJob(req({ pFinalRelTol: 0.01 })).spec.pFinalRelTol).toBe(0.01);
+  });
+  it('負の値は 0 に、大きすぎる値は 0.5 に丸めて notes に出る', () => {
+    const neg = planJob(req({ pFinalRelTol: -1 }));
+    expect(neg.spec.pFinalRelTol).toBeUndefined();
+    expect(neg.notes.join()).toContain('pFinalRelTol');
+    const big = planJob(req({ pFinalRelTol: 9 }));
+    expect(big.spec.pFinalRelTol).toBe(0.5);
+  });
+});
+
 describe('pickProcs: 並列プロセス数', () => {
   it('自動: native は min(4, floor(コア数 / 2))、最低 1', () => {
     expect(pickProcs({ requested: 0, cpuCount: 8, fluidCells: 50_000 }).procs).toBe(4);

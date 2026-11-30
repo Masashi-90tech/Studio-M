@@ -40,6 +40,8 @@ export interface CaseSpec {
   nOuterCorrectors?: number;
   /** 圧力の絶対許容誤差（層流・LES の p / pFinal）。省略時は 1e-7（従来どおり） */
   pTolerance?: number;
+  /** 最後の圧力の補正（pFinal）の相対許容。省略は 0（絶対誤差 pTolerance まで必ず下げる）。0.01 前後にすると反復が減って速い */
+  pFinalRelTol?: number;
   /** U の出口の条件。省略時は inletOutlet（従来どおり） */
   outlet?: OutletKind;
   /** 領域の幅 [m]（advective の lInf を決めるのに使う）。省略時は代表長さの 10 倍 */
@@ -301,7 +303,7 @@ solvers
     pFinal
     {
         $p;
-        relTol          0;
+        relTol          ${num(spec.pFinalRelTol ?? 0)};
     }
     "(U|k|omega)"
     {

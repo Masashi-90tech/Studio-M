@@ -61,6 +61,13 @@ const CAPABILITIES: EngineCapability[] = [
         hint: '速さを優先して圧力の条件とクーラン数を緩めています。精度を優先するときは、pTolerance を 1e-7、maxCo を 0.7 にしてください（層流・LES のみ）',
       },
       {
+        key: 'pFinalRelTol',
+        label: '最後の圧力の補正の相対許容（0 = 絶対誤差まで下げる）',
+        kind: 'number',
+        default: 0,
+        hint: '0.01 前後にすると、圧力の反復が減って速くなります（層流・LES のみ。精度への影響は bench-flow で確かめてから使ってください）',
+      },
+      {
         key: 'maxCo',
         label: '目標クーラン数（0 = モデルごとの既定）',
         kind: 'number',

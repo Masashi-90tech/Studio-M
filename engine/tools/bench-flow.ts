@@ -11,8 +11,8 @@
 //   - 揚力は揺れる量なので、後半平均で 5% 以内
 //   - 時間は baseline の 1/5 以下（目標）
 // 翼型の形は src/ui/airfoil.ts の nacaAirfoil と同じ（engine から src/ui は import できないので、ここに写している）。
-import { mkdtemp, rm } from 'node:fs/promises';
-import { arch, cpus, platform, tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { arch, cpus, homedir, platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { JobRequest } from '../../src/core/engine-protocol';
 import { decodeJobState } from '../../src/core/engine-wire';
@@ -92,9 +92,15 @@ const CONFIGS: Config[] = [
   { name: 'fast', options: {} },
   { name: 'fast+advective', options: { outlet: 'advective' } },
   { name: 'parallel only', options: { ...LEGACY } },
+  // もっと速くする候補（精度は baseline との差で見る）
+  { name: 'fast+pfinal', options: { pFinalRelTol: 0.01 } },
+  { name: 'fast+co1.5', options: { maxCo: 1.5 } },
+  { name: 'fast+both', options: { pFinalRelTol: 0.01, maxCo: 1.5 } },
 ];
 const only = process.env.STUDIO_M_BENCH_ONLY?.split(',').map((s) => s.trim()).filter(Boolean);
-const configs = only ? CONFIGS.filter((c) => only.includes(c.name)) : CONFIGS;
+// 既定は元の 4 設定。候補（fast+pfinal など）は STUDIO_M_BENCH_ONLY で名前を指定したときだけ動かす
+const DEFAULT_NAMES = ['baseline', 'fast', 'fast+advective', 'parallel only'];
+const configs = CONFIGS.filter((c) => (only ? only.includes(c.name) : DEFAULT_NAMES.includes(c.name)));
 
 /** 時間の後ろ半分の平均と振幅（最大と最小の差の半分）。履歴がなければ最後の値 */
 function tailStats(r: ResultSet, key: string): { mean: number; amp: number } {
@@ -179,6 +185,24 @@ try {
 }
 
 // ---- 表 ----
+// baseline（約 15 分）は、一度測ったら保存して、次回から使い回す（通り抜けの回数ごと）
+const cacheFile = join(homedir(), '.studio-m', `bench-flow-baseline-${flowThroughs}.json`);
+const measured = rows.find((r) => r.name === 'baseline' && r.status === 'done');
+if (measured) {
+  try {
+    await mkdir(join(homedir(), '.studio-m'), { recursive: true });
+    await writeFile(cacheFile, JSON.stringify(measured));
+  } catch {
+    // 保存できなくても表は出す
+  }
+} else if (rows.length > 0) {
+  try {
+    const cached = JSON.parse(await readFile(cacheFile, 'utf8')) as (typeof rows)[number];
+    rows.unshift({ ...cached, name: 'baseline', warnings: ['前回の測定を使っています（再測定するには STUDIO_M_BENCH_ONLY=baseline,...）'] });
+  } catch {
+    // 保存がなければ、差は出さない
+  }
+}
 const ref = rows.find((r) => r.name === 'baseline');
 const pct = (v: number, r: number | undefined): string => (r === undefined || !Number.isFinite(r) || r === 0 ? '-' : `${(((v - r) / Math.abs(r)) * 100).toFixed(1)}%`);
 const f = (v: number): string => (Number.isFinite(v) ? v.toPrecision(4) : '-');

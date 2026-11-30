@@ -58,6 +58,8 @@ export interface FoamOptions {
   procs?: number;
   /** 圧力の絶対許容誤差。省略は P_TOLERANCE_DEFAULT */
   pTolerance?: number;
+  /** 最後の圧力の補正の相対許容（0 以上 0.5 以下。省略は 0）。速さと引き換えに、圧力の収束を緩める */
+  pFinalRelTol?: number;
   /** 目標クーラン数。省略はモデルごとの既定 */
   maxCo?: number;
   /** PIMPLE の外側の反復回数。省略は maxCo > 1 なら 3、そうでなければ 1 */
@@ -110,6 +112,15 @@ export function readOptions(raw: JobRequest['options'], notes: string[] = []): F
     else {
       o.pTolerance = Math.min(P_TOLERANCE_MAX, Math.max(P_TOLERANCE_MIN, pTol));
       if (o.pTolerance !== pTol) notes.push(`pTolerance（${pTol}）は範囲（${P_TOLERANCE_MIN}〜${P_TOLERANCE_MAX}）の外なので ${o.pTolerance} にしました。`);
+    }
+  }
+
+  const pRel = raw?.pFinalRelTol;
+  if (typeof pRel === 'number' && Number.isFinite(pRel) && pRel !== 0) {
+    if (pRel < 0) notes.push(`pFinalRelTol が負（${pRel}）なので、0（絶対誤差まで下げる）にしました。`);
+    else {
+      o.pFinalRelTol = Math.min(0.5, pRel);
+      if (o.pFinalRelTol !== pRel) notes.push(`pFinalRelTol（${pRel}）が大きすぎるため 0.5 にしました。`);
     }
   }
 
@@ -244,6 +255,7 @@ export function planJob(req: JobRequest): Plan {
     maxCo,
     nOuterCorrectors,
     pTolerance: options.pTolerance ?? P_TOLERANCE_DEFAULT,
+    pFinalRelTol: options.pFinalRelTol,
     outlet: options.outlet ?? 'inletOutlet',
     domainWidth: width,
     intensity: options.turbulenceIntensity / 100,
