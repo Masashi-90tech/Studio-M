@@ -145,16 +145,20 @@ describe('planJob: 既定の maxCo・外側の反復・圧力の条件', () => {
 });
 
 describe('pFinalRelTol: 最後の圧力の補正の相対許容', () => {
-  it('既定は 0（今までと同じ）。指定すると pFinal の relTol に入る', () => {
+  it('dicts: 省略は 0（今までと同じ）、指定すると pFinal の relTol に入る。planJob: 層流・LES の既定は 0.01', () => {
     const pFinal = (text: string): string => /pFinal\s*\{[^}]*\}/.exec(text)?.[0] ?? '';
     expect(pFinal(fvSolution(spec()))).toMatch(/relTol\s+0;/);
     expect(pFinal(fvSolution(spec({ pFinalRelTol: 0.01 })))).toMatch(/relTol\s+0\.01;/);
-    expect(planJob(req({})).spec.pFinalRelTol).toBeUndefined();
-    expect(planJob(req({ pFinalRelTol: 0.01 })).spec.pFinalRelTol).toBe(0.01);
+    // 層流・LES の既定は 0.01。0 の明示は従来の厳しい収束。RANS は触らない
+    expect(planJob(req({})).spec.pFinalRelTol).toBe(0.01);
+    expect(planJob(req({ pFinalRelTol: 0 })).spec.pFinalRelTol).toBe(0);
+    expect(planJob(req({ model: 'les' })).spec.pFinalRelTol).toBe(0.01);
+    expect(planJob(req({}, { inletVelocity: 5 })).spec.pFinalRelTol).toBeUndefined();
+    expect(planJob(req({ pFinalRelTol: 0.05 })).spec.pFinalRelTol).toBe(0.05);
   });
   it('負の値は 0 に、大きすぎる値は 0.5 に丸めて notes に出る', () => {
     const neg = planJob(req({ pFinalRelTol: -1 }));
-    expect(neg.spec.pFinalRelTol).toBeUndefined();
+    expect(neg.spec.pFinalRelTol).toBe(0);
     expect(neg.notes.join()).toContain('pFinalRelTol');
     const big = planJob(req({ pFinalRelTol: 9 }));
     expect(big.spec.pFinalRelTol).toBe(0.5);

@@ -86,16 +86,18 @@ interface Config {
 }
 const flowThroughs = Number(process.env.STUDIO_M_BENCH_FLOWTHROUGHS ?? 2);
 // 旧設定（精度を優先する設定）
-const LEGACY = { pTolerance: 1e-7, maxCo: 0.7, nOuterCorrectors: 1, outlet: 'inletOutlet' } as const;
+const LEGACY = { pTolerance: 1e-7, pFinalRelTol: 0, maxCo: 0.7, nOuterCorrectors: 1, outlet: 'inletOutlet' } as const;
 const CONFIGS: Config[] = [
   { name: 'baseline', options: { ...LEGACY, procs: 1 } },
   { name: 'fast', options: {} },
   { name: 'fast+advective', options: { outlet: 'advective' } },
   { name: 'parallel only', options: { ...LEGACY } },
   // もっと速くする候補（精度は baseline との差で見る）
-  { name: 'fast+pfinal', options: { pFinalRelTol: 0.01 } },
-  { name: 'fast+co1.5', options: { maxCo: 1.5 } },
-  { name: 'fast+both', options: { pFinalRelTol: 0.01, maxCo: 1.5 } },
+  // fast は pFinalRelTol 0.01 を含む。fast+strict はそれを 0（従来）に戻したもの（効果の確認用）
+  { name: 'fast+strict', options: { pFinalRelTol: 0 } },
+  // クーラン数を上げるときは、外側の反復も 1 のままにして（既定は maxCo > 1 で 3 回になる）、PISO のまま試す
+  { name: 'fast+co1.5piso', options: { maxCo: 1.5, nOuterCorrectors: 1 } },
+  { name: 'fast+p0.05', options: { pFinalRelTol: 0.05 } },
 ];
 const only = process.env.STUDIO_M_BENCH_ONLY?.split(',').map((s) => s.trim()).filter(Boolean);
 // 既定は元の 4 設定。候補（fast+pfinal など）は STUDIO_M_BENCH_ONLY で名前を指定したときだけ動かす

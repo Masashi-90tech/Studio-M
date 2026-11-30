@@ -58,14 +58,14 @@ const CAPABILITIES: EngineCapability[] = [
         label: '圧力の収束条件（絶対誤差）',
         kind: 'number',
         default: 1e-6,
-        hint: '速さを優先して圧力の条件とクーラン数を緩めています。精度を優先するときは、pTolerance を 1e-7、maxCo を 0.7 にしてください（層流・LES のみ）',
+        hint: '速さを優先して圧力の条件とクーラン数を緩めています。精度を優先するときは、pTolerance を 1e-7、maxCo を 0.7、pFinalRelTol を 0 にしてください（層流・LES のみ）',
       },
       {
         key: 'pFinalRelTol',
         label: '最後の圧力の補正の相対許容（0 = 絶対誤差まで下げる）',
         kind: 'number',
-        default: 0,
-        hint: '0.01 前後にすると、圧力の反復が減って速くなります（層流・LES のみ。精度への影響は bench-flow で確かめてから使ってください）',
+        default: 0.01,
+        hint: '速さを優先して、圧力の最後の反復を早めに打ち切ります（層流・LES のみ。Mac の実測で約 1.3 倍速く、抗力・揚力は変わりませんでした）。精度を最優先するときは 0 にしてください',
       },
       {
         key: 'maxCo',

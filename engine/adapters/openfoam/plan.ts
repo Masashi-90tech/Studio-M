@@ -32,6 +32,11 @@ export const RE_LES_MAX = 20_000;
 /** 圧力の絶対許容誤差の新しい既定。旧設定は 1e-7（dicts.ts の P_TOLERANCE_LEGACY）。1 ステップあたりの p の反復が 2〜3 割減る */
 export const P_TOLERANCE_DEFAULT = 1e-6;
 /**
+ * 最後の圧力の補正（pFinal）の相対許容の既定（層流・LES）。2026-11-30 の Mac の実測（翼型・通り抜け 2 回）で、
+ * 0 → 0.01 にすると 242 秒 → 186 秒（約 1.3 倍）になり、抗力・揚力の平均は 4 桁まで同じだった。0 を指定すると従来の厳しい収束に戻る。
+ */
+export const P_FINAL_REL_TOL_DEFAULT = 0.01;
+/**
  * 層流の目標クーラン数の既定（旧設定は 0.7）。1.0 と外側の反復 1 回（PISO）の組み合わせ。
  * 2026-11-30 の Mac の実測で、クーラン数 2 + 外側の反復 3 回は、時間刻みが 2.8 倍大きくなる一方で
  * 1 ステップが 3 倍重くなり、差し引きでほぼ得にならなかった（並列の約 3 倍だけが効いた）。
@@ -58,7 +63,7 @@ export interface FoamOptions {
   procs?: number;
   /** 圧力の絶対許容誤差。省略は P_TOLERANCE_DEFAULT */
   pTolerance?: number;
-  /** 最後の圧力の補正の相対許容（0 以上 0.5 以下。省略は 0）。速さと引き換えに、圧力の収束を緩める */
+  /** 最後の圧力の補正の相対許容（0 以上 0.5 以下。0 は従来の厳しい収束。省略は層流・LES で 0.01） */
   pFinalRelTol?: number;
   /** 目標クーラン数。省略はモデルごとの既定 */
   maxCo?: number;
@@ -116,9 +121,12 @@ export function readOptions(raw: JobRequest['options'], notes: string[] = []): F
   }
 
   const pRel = raw?.pFinalRelTol;
-  if (typeof pRel === 'number' && Number.isFinite(pRel) && pRel !== 0) {
-    if (pRel < 0) notes.push(`pFinalRelTol が負（${pRel}）なので、0（絶対誤差まで下げる）にしました。`);
-    else {
+  if (typeof pRel === 'number' && Number.isFinite(pRel)) {
+    // 0 は「従来の厳しい収束（絶対誤差まで必ず下げる）」の明示
+    if (pRel < 0) {
+      o.pFinalRelTol = 0;
+      notes.push(`pFinalRelTol が負（${pRel}）なので、0（絶対誤差まで下げる）にしました。`);
+    } else {
       o.pFinalRelTol = Math.min(0.5, pRel);
       if (o.pFinalRelTol !== pRel) notes.push(`pFinalRelTol（${pRel}）が大きすぎるため 0.5 にしました。`);
     }
@@ -255,7 +263,8 @@ export function planJob(req: JobRequest): Plan {
     maxCo,
     nOuterCorrectors,
     pTolerance: options.pTolerance ?? P_TOLERANCE_DEFAULT,
-    pFinalRelTol: options.pFinalRelTol,
+    // 層流・LES は既定で緩める。RANS（定常）は、反復の意味が違うので触らない
+    pFinalRelTol: options.pFinalRelTol ?? (model === 'rans' ? undefined : P_FINAL_REL_TOL_DEFAULT),
     outlet: options.outlet ?? 'inletOutlet',
     domainWidth: width,
     intensity: options.turbulenceIntensity / 100,
