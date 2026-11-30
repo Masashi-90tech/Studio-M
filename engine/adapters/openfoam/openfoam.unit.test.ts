@@ -463,7 +463,7 @@ describe('アダプターの宣言と detect', () => {
     expect(openfoamAdapter.capabilities).toHaveLength(1);
     const cap = openfoamAdapter.capabilities[0];
     expect(cap).toMatchObject({ analysis: 'flow', engine: 'openfoam', label: 'OpenFOAM で本計算' });
-    expect(cap.options!.map((o) => o.key)).toEqual(['model', 'flowThroughs', 'turbulenceIntensity', 'procs', 'pTolerance', 'maxCo', 'nOuterCorrectors', 'outlet']);
+    expect(cap.options!.map((o) => o.key)).toEqual(['model', 'flowThroughs', 'turbulenceIntensity', 'procs', 'pTolerance', 'pFinalRelTol', 'maxCo', 'nOuterCorrectors', 'outlet']);
     const model = cap.options![0];
     expect(model.choices!.map((c) => c.value)).toEqual(['auto', 'laminar', 'les', 'rans']);
     expect(model.default).toBe('auto');
